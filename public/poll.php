@@ -23,30 +23,42 @@ if (!$poll || ($poll['status'] !== 'published' && !$isAdmin)) {
 }
 
 $phase    = poll_phase($poll);
-$myChoice = $MY_VOTES[$poll['id']] ?? [];
+$myChoice = my_votes($CURRENT_USER, [$poll['id']])[$poll['id']] ?? [];
 $hasVoted = (bool) $myChoice;
 $needLogin = $poll['vote_type'] === 'member' && !$CURRENT_USER;
-$canVote  = $phase === 'active' && !$hasVoted && !$needLogin;
+$canVote  = $poll['status'] === 'published' && $phase === 'active' && !$hasVoted && !$needLogin;
 
-/* 示範：表單送出時只驗證選項數量，不寫入資料 */
-$error = '';
-if ($IS_POST && $canVote) {
+/* 送出投票：檢查選項後以交易寫入選票，成功後導回本頁（PRG） */
+if ($IS_POST) {
+    if (!$canVote) {
+        flash('error', match (true) {
+            $hasVoted                        => '您已經投過這個投票了。',
+            $needLogin                       => '這是會員限定投票，請先登入。',
+            $poll['status'] !== 'published'  => '此投票目前未開放。',
+            $phase === 'upcoming'            => '投票尚未開始。',
+            default                          => '投票已結束。',
+        });
+        redirect('poll.php?id=' . $poll['id']);
+    }
+
     $optionIds = array_column($poll['options'], 'id');
-    $picked = array_values(array_intersect(array_map('intval', (array) ($_POST['options'] ?? [])), $optionIds));
+    $sent      = array_map('intval', (array) ($_POST['options'] ?? []));
+    $picked    = array_values(array_unique(array_intersect($sent, $optionIds)));
+    $max       = $poll['is_multiple'] ? $poll['max_choices'] : 1;
 
-    if (!$picked) {
-        $error = '請至少選擇一個選項。';
-    } elseif (count($picked) > $poll['max_choices']) {
-        $error = '最多只能選擇 ' . $poll['max_choices'] . ' 項。';
-    } else {
-        $myChoice = $picked;
-        $hasVoted = true;
-        $canVote  = false;
-        $FLASH = ['type' => 'success', 'msg' => '投票成功！（示範模式，未實際寫入資料）'];
+    $error = match (true) {
+        !$picked                    => '請至少選擇一個選項。',
+        count($picked) !== count(array_unique($sent)) => '選項不正確，請重新選擇。',
+        count($picked) > $max       => '最多只能選擇 ' . $max . ' 項。',
+        default                     => cast_vote($poll, $picked, $CURRENT_USER),
+    };
+
+    if ($error === null) {
+        flash('success', '投票成功！感謝你的參與。');
+        redirect('poll.php?id=' . $poll['id']);
     }
-    if ($error) {
-        $FLASH = ['type' => 'error', 'msg' => $error];
-    }
+    $FLASH = ['type' => 'error', 'msg' => $error];
+    $myChoice = $picked;   // 保留剛才的勾選
 }
 
 $showResultLink = can_view_result($poll, $CURRENT_USER, $hasVoted);
@@ -78,7 +90,7 @@ require __DIR__ . '/../app/views/header.php';
     </dl>
 
     <form method="post" action="<?= e($returnUrl) ?>" class="vote-form" data-vote-form data-max="<?= (int) $poll['max_choices'] ?>">
-      <input type="hidden" name="csrf_token" value="">
+      <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
       <fieldset class="options" <?= $canVote ? '' : 'disabled' ?>>
         <legend class="options__legend">
           <?php if ($poll['is_multiple']): ?>

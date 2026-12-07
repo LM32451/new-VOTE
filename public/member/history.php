@@ -4,27 +4,10 @@ declare(strict_types=1);
 $ROOT = '../';
 require __DIR__ . '/../../app/bootstrap.php';
 
-if (!$CURRENT_USER) {
-    header('Location: ../login.php?redirect=' . urlencode('member/history.php'));
-    exit;
-}
+require_login('member/history.php');
 
-/* 整理成：投票、我的選擇、投票時間（依投票時間新到舊） */
-$records = [];
-foreach ($MY_VOTES as $pollId => $optionIds) {
-    $poll = find_poll($pollId);
-    if (!$poll) {
-        continue;
-    }
-    $labels = [];
-    foreach ($poll['options'] as $opt) {
-        if (in_array($opt['id'], $optionIds, true)) {
-            $labels[] = $opt['label'];
-        }
-    }
-    $records[] = ['poll' => $poll, 'labels' => $labels, 'voted_at' => $MY_VOTE_TIMES[$pollId] ?? null];
-}
-usort($records, fn($a, $b) => strcmp((string) $b['voted_at'], (string) $a['voted_at']));
+/* 投票、我的選擇、投票時間（依投票時間新到舊；已下架的投票不列出） */
+$records = member_history($CURRENT_USER['id']);
 
 $pageTitle = '我的投票紀錄';
 require __DIR__ . '/../../app/views/header.php';

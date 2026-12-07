@@ -4,21 +4,30 @@ declare(strict_types=1);
 $ROOT = '';
 require __DIR__ . '/../app/bootstrap.php';
 
-$redirect = (string) ($_GET['redirect'] ?? $_POST['redirect'] ?? '');
+$redirect = safe_redirect_path((string) ($_POST['redirect'] ?? $_GET['redirect'] ?? ''));
 $account  = '';
 $error    = '';
 
-/* 示範：只檢查欄位是否填寫（帳密驗證、5 次失敗鎖定 15 分鐘待串接後端） */
+/* 已登入就不需要再登入 */
+if ($CURRENT_USER && !$IS_POST) {
+    redirect($redirect ?: 'index.php');
+}
+
+/* 帳號或 Email + 密碼登入；連續失敗 5 次鎖定 15 分鐘 */
 if ($IS_POST) {
     $account  = trim((string) ($_POST['account'] ?? ''));
     $password = (string) ($_POST['password'] ?? '');
 
-    if ($account === '' || $password === '') {
-        $error = '請輸入帳號（或 Email）與密碼。';
-        $FLASH = ['type' => 'error', 'msg' => $error];
-    } else {
-        $FLASH = ['type' => 'info', 'msg' => '示範模式尚未串接登入，請使用頁面下方的示範列切換為「會員」或「管理員」。'];
+    $error = ($account === '' || $password === '')
+        ? '請輸入帳號（或 Email）與密碼。'
+        : attempt_login($account, $password);
+
+    if ($error === null) {
+        $user = db_row('SELECT nickname, role FROM users WHERE id = ?', [$_SESSION['user_id']]);
+        flash('success', '歡迎回來，' . $user['nickname'] . '！');
+        redirect($redirect ?: ($user['role'] === 'admin' ? 'admin/index.php' : 'index.php'));
     }
+    $FLASH = ['type' => 'error', 'msg' => $error];
 } elseif ($redirect !== '') {
     $FLASH = ['type' => 'info', 'msg' => '請先登入會員，登入後會帶你回到原本的頁面。'];
 }
@@ -31,7 +40,7 @@ require __DIR__ . '/../app/views/header.php';
     <h1>登入</h1>
 
     <form method="post" class="form" novalidate data-validate>
-      <input type="hidden" name="csrf_token" value="">
+      <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
       <input type="hidden" name="redirect" value="<?= e($redirect) ?>">
 
       <div class="field">

@@ -1,12 +1,13 @@
 <?php
 /**
  * 後台共用頁首（含側邊欄與權限檢查）
- * 需要變數：$pageTitle、$adminNav（目前所在選單：dashboard|polls|users|logs）
+ * 需要變數：$pageTitle、$adminNav（目前所在選單：dashboard|polls|poll_new|users|logs）
  */
 $isAdmin = $CURRENT_USER && $CURRENT_USER['role'] === 'admin';
 $navItems = [
     'dashboard' => ['index.php', '儀表板'],
     'polls'     => ['polls.php', '投票管理'],
+    'poll_new'  => ['poll_edit.php', '＋ 新增投票'],
     'users'     => ['users.php', '會員管理'],
     'logs'      => ['logs.php', '操作紀錄'],
 ];
@@ -28,7 +29,6 @@ $navItems = [
       <p><a class="btn btn--primary" href="<?= url('login.php') ?>">前往登入</a></p>
     </div>
   </main>
-  <?php require __DIR__ . '/demo_bar.php'; ?>
 </body>
 </html>
 <?php exit; endif; ?>

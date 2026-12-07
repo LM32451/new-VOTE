@@ -4,17 +4,35 @@ declare(strict_types=1);
 $ROOT = '../';
 require __DIR__ . '/../../app/bootstrap.php';
 
-/* 示範：停用 / 啟用只顯示訊息 */
+require_admin('admin/users.php');
+
+/* 停用 / 啟用會員（管理員帳號不可在此停用） */
 if ($IS_POST) {
     $action = $_POST['action'] ?? '';
-    $FLASH = ['type' => 'success', 'msg' => ($action === 'disable' ? '已停用會員。' : '已啟用會員。') . '（示範模式）'];
+    $target = db_row('SELECT id, username, role, status FROM users WHERE id = ?', [(int) ($_POST['id'] ?? 0)]);
+    $back   = 'users.php' . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '');
+
+    if (!$target || $target['role'] !== 'member' || !in_array($action, ['disable', 'enable'], true)) {
+        flash('error', '無法執行此操作。');
+    } else {
+        $newStatus = $action === 'disable' ? 'disabled' : 'active';
+        if ($target['status'] !== $newStatus) {
+            db_query('UPDATE users SET status = ? WHERE id = ?', [$newStatus, $target['id']]);
+            admin_log('user.' . $action, 'user', (int) $target['id'], ['username' => $target['username']]);
+        }
+        flash('success', ($action === 'disable' ? '已停用會員「' : '已啟用會員「') . $target['username'] . '」。');
+    }
+    redirect($back);
 }
 
 $keyword = trim((string) ($_GET['q'] ?? ''));
-$users = array_filter($USERS, fn($u) => $keyword === ''
-    || mb_stripos($u['username'], $keyword) !== false
-    || mb_stripos($u['email'], $keyword) !== false
-    || mb_stripos($u['nickname'], $keyword) !== false);
+$sql = 'SELECT id, username, email, nickname, role, status, created_at, last_login_at FROM users';
+$params = [];
+if ($keyword !== '') {
+    $sql .= ' WHERE username LIKE ? OR email LIKE ? OR nickname LIKE ?';
+    $params = array_fill(0, 3, like_escape($keyword));
+}
+$users = db_query($sql . " ORDER BY role = 'admin' DESC, id DESC", $params)->fetchAll();
 
 $pageTitle = '會員管理';
 $adminNav  = 'users';
@@ -65,7 +83,7 @@ require __DIR__ . '/../../app/views/admin_header.php';
               <span class="text-small text-secondary">—</span>
             <?php else: ?>
               <form method="post" class="inline-form">
-                <input type="hidden" name="csrf_token" value="">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="id" value="<?= $u['id'] ?>">
                 <?php if ($u['status'] === 'active'): ?>
                   <button class="link-btn link-btn--danger" name="action" value="disable"

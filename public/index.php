@@ -9,23 +9,25 @@ $filter  = in_array($_GET['filter'] ?? '', ['active', 'ended'], true) ? $_GET['f
 $keyword = trim((string) ($_GET['q'] ?? ''));
 $perPage = 10;
 
-$polls = array_filter($POLLS, function (array $p) use ($filter, $keyword) {
-    if ($p['status'] !== 'published') {
-        return false;
-    }
-    if ($filter === 'active' && poll_phase($p) !== 'active') {
-        return false;
-    }
-    if ($filter === 'ended' && poll_phase($p) !== 'ended') {
-        return false;
-    }
-    return $keyword === '' || mb_stripos($p['title'], $keyword) !== false;
-});
+$where  = ["p.status = 'published'"];
+$params = [];
+if ($filter === 'active') {
+    $where[] = 'p.start_at <= NOW() AND p.end_at >= NOW()';
+} elseif ($filter === 'ended') {
+    $where[] = 'p.end_at < NOW()';
+}
+if ($keyword !== '') {
+    $where[]  = 'p.title LIKE ?';
+    $params[] = like_escape($keyword);
+}
+$where = implode(' AND ', $where);
 
-$total      = count($polls);
+$total      = count_polls($where, $params);
 $totalPages = max(1, (int) ceil($total / $perPage));
 $page       = min($totalPages, max(1, (int) ($_GET['page'] ?? 1)));
-$polls      = array_slice($polls, ($page - 1) * $perPage, $perPage);
+// 進行中與尚未開始的排前面，已結束的排後面；同組內新開始的在前
+$polls      = list_polls($where, $params, 'p.end_at < NOW(), p.start_at DESC, p.id DESC', $perPage, ($page - 1) * $perPage);
+$MY_VOTES   = my_votes($CURRENT_USER, array_column($polls, 'id'));
 
 $filters   = ['all' => '全部', 'active' => '進行中', 'ended' => '已結束'];
 $pageTitle = '投票列表';

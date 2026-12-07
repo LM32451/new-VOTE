@@ -10,7 +10,7 @@ if (!$poll || $poll['status'] !== 'published') {
     exit;
 }
 
-$myChoice = $MY_VOTES[$poll['id']] ?? [];
+$myChoice = my_votes($CURRENT_USER, [$poll['id']])[$poll['id']] ?? [];
 $canView  = can_view_result($poll, $CURRENT_USER, (bool) $myChoice);
 $phase    = poll_phase($poll);
 

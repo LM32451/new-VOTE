@@ -51,6 +51,29 @@ new-VOTE 讓「發起一場投票」與「參加一場投票」都盡量簡單�
 - **會員管理**：搜尋會員，並可停用或重新啟用帳號。
 - **操作紀錄**：記錄後台的重要操作，方便日後追查。
 
+## 安裝與啟動
+
+1. 匯入資料庫結構：在 phpMyAdmin 或命令列執行 [database/schema.sql](database/schema.sql)（會建立 `new_vote` 資料庫）。
+2. 依環境修改 [app/config.php](app/config.php) 的資料庫連線資訊與 `APP_SALT`。
+3. 建立初始管理員（預設帳號 `admin`、密碼 `Admin1234`，登入後請到「會員資料」修改密碼）：
+   ```
+   php database/seed_admin.php
+   # 或自訂：php database/seed_admin.php 帳號 密碼 Email 暱稱
+   ```
+4. 網站根目錄指向 `public/`，例如：`php -S localhost:8000 -t public`，再開啟 http://localhost:8000 。
+
+## 程式結構
+
+| 路徑 | 說明 |
+|---|---|
+| `app/config.php` | 系統設定（資料庫、時區、投票與登入限制） |
+| `app/db.php` | PDO 連線與查詢小工具 |
+| `app/auth.php` | Session、登入登出、權限檢查、訪客識別 Cookie |
+| `app/csrf.php` | CSRF Token |
+| `app/repo.php` | 投票、選項、選票、操作紀錄的資料存取 |
+| `app/views/` | 共用版面 |
+| `public/` | 前台、會員中心與後台頁面 |
+
 ## 相關文件
 
 - [功能描述](docs/01-功能描述.md)

@@ -4,34 +4,45 @@ declare(strict_types=1);
 $ROOT = '../';
 require __DIR__ . '/../../app/bootstrap.php';
 
-if (!$CURRENT_USER) {
-    header('Location: ../login.php?redirect=' . urlencode('member/profile.php'));
-    exit;
-}
+require_login('member/profile.php');
 
-/* 示範：區分兩個表單，只做基本檢查 */
+/* 兩個表單：修改暱稱、修改密碼 */
 $form = $_POST['form'] ?? '';
 $pwErrors = [];
 if ($IS_POST && $form === 'profile') {
     $nickname = trim((string) ($_POST['nickname'] ?? ''));
-    $FLASH = $nickname === ''
-        ? ['type' => 'error', 'msg' => '暱稱不可空白。']
-        : ['type' => 'success', 'msg' => '暱稱已更新。（示範模式，未實際儲存）'];
+    if ($nickname === '' || mb_strlen($nickname) > 30) {
+        $FLASH = ['type' => 'error', 'msg' => '請輸入暱稱（最多 30 字）。'];
+    } else {
+        db_query('UPDATE users SET nickname = ? WHERE id = ?', [$nickname, $CURRENT_USER['id']]);
+        flash('success', '暱稱已更新。');
+        redirect('profile.php');
+    }
 }
 if ($IS_POST && $form === 'password') {
-    $new = (string) ($_POST['new_password'] ?? '');
-    if (($_POST['old_password'] ?? '') === '') {
+    $oldPw = (string) ($_POST['old_password'] ?? '');
+    $new   = (string) ($_POST['new_password'] ?? '');
+    $hash  = (string) db_value('SELECT password_hash FROM users WHERE id = ?', [$CURRENT_USER['id']]);
+
+    if ($oldPw === '') {
         $pwErrors['old_password'] = '請輸入目前的密碼。';
+    } elseif (!password_verify($oldPw, $hash)) {
+        $pwErrors['old_password'] = '目前的密碼不正確。';
     }
-    if (strlen($new) < 8 || !preg_match('/[A-Za-z]/', $new) || !preg_match('/\d/', $new)) {
+    if (!password_ok($new)) {
         $pwErrors['new_password'] = '新密碼至少 8 碼，且需同時包含英文與數字。';
     }
     if ($new !== ($_POST['new_password_confirm'] ?? '')) {
         $pwErrors['new_password_confirm'] = '兩次輸入的新密碼不一致。';
     }
-    $FLASH = $pwErrors
-        ? ['type' => 'error', 'msg' => '密碼修改失敗，請檢查欄位。']
-        : ['type' => 'success', 'msg' => '密碼已更新。（示範模式，未實際儲存）'];
+
+    if (!$pwErrors) {
+        db_query('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $CURRENT_USER['id']]);
+        session_regenerate_id(true);
+        flash('success', '密碼已更新。');
+        redirect('profile.php');
+    }
+    $FLASH = ['type' => 'error', 'msg' => '密碼修改失敗，請檢查欄位。'];
 }
 
 $pageTitle = '會員資料';
@@ -50,7 +61,7 @@ require __DIR__ . '/../../app/views/header.php';
   <section class="card section">
     <h2>基本資料</h2>
     <form method="post" class="form">
-      <input type="hidden" name="csrf_token" value="">
+      <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
       <input type="hidden" name="form" value="profile">
 
       <div class="field">
@@ -73,7 +84,7 @@ require __DIR__ . '/../../app/views/header.php';
   <section class="card section">
     <h2>修改密碼</h2>
     <form method="post" class="form" novalidate data-validate>
-      <input type="hidden" name="csrf_token" value="">
+      <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
       <input type="hidden" name="form" value="password">
 
       <?php foreach ([

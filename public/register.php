@@ -4,11 +4,15 @@ declare(strict_types=1);
 $ROOT = '';
 require __DIR__ . '/../app/bootstrap.php';
 
-$redirect = (string) ($_GET['redirect'] ?? '');
+$redirect = safe_redirect_path((string) ($_POST['redirect'] ?? $_GET['redirect'] ?? ''));
 $old = ['username' => '', 'email' => '', 'nickname' => ''];
 $errors = [];
 
-/* 示範：只做欄位格式驗證（重複帳號 / Email 檢查待串接資料庫） */
+if ($CURRENT_USER && !$IS_POST) {
+    redirect($redirect ?: 'index.php');
+}
+
+/* 欄位驗證 → 檢查帳號 / Email 是否重複 → 建立會員並自動登入 */
 if ($IS_POST) {
     $old = [
         'username' => trim((string) ($_POST['username'] ?? '')),
@@ -27,16 +31,39 @@ if ($IS_POST) {
     if ($old['nickname'] === '' || mb_strlen($old['nickname']) > 30) {
         $errors['nickname'] = '請輸入暱稱（最多 30 字）。';
     }
-    if (strlen($password) < 8 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password)) {
+    if (!password_ok($password)) {
         $errors['password'] = '密碼至少 8 碼，且需同時包含英文與數字。';
     }
     if ($password !== $confirm) {
         $errors['password_confirm'] = '兩次輸入的密碼不一致。';
     }
 
-    $FLASH = $errors
-        ? ['type' => 'error', 'msg' => '註冊資料有誤，請檢查標示紅色的欄位。']
-        : ['type' => 'success', 'msg' => '註冊成功！（示範模式，未實際建立帳號）'];
+    if (!isset($errors['username']) && db_value('SELECT 1 FROM users WHERE username = ?', [$old['username']])) {
+        $errors['username'] = '此帳號已被使用，請換一個。';
+    }
+    if (!isset($errors['email']) && db_value('SELECT 1 FROM users WHERE email = ?', [$old['email']])) {
+        $errors['email'] = '此 Email 已註冊過，請直接登入。';
+    }
+
+    if (!$errors) {
+        try {
+            db_query(
+                'INSERT INTO users (username, email, password_hash, nickname) VALUES (?, ?, ?, ?)',
+                [$old['username'], $old['email'], password_hash($password, PASSWORD_DEFAULT), $old['nickname']]
+            );
+            login_user((int) db()->lastInsertId());
+            flash('success', '註冊成功！歡迎加入，' . $old['nickname'] . '。');
+            redirect($redirect ?: 'index.php');
+        } catch (PDOException $e) {
+            if (!is_duplicate_error($e)) {
+                throw $e;
+            }
+            // 同時有人用了相同帳號或 Email
+            $errors['username'] = '帳號或 Email 已被使用，請重新確認。';
+        }
+    }
+
+    $FLASH = ['type' => 'error', 'msg' => '註冊資料有誤，請檢查標示紅色的欄位。'];
 }
 
 /** 欄位錯誤樣式與訊息 */
@@ -58,7 +85,7 @@ require __DIR__ . '/../app/views/header.php';
     <p class="text-secondary">註冊後即可參加會員限定投票，並查看自己的投票紀錄。</p>
 
     <form method="post" class="form" novalidate data-validate>
-      <input type="hidden" name="csrf_token" value="">
+      <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
       <input type="hidden" name="redirect" value="<?= e($redirect) ?>">
 
       <div class="field">

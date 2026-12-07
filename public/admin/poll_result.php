@@ -4,14 +4,16 @@ declare(strict_types=1);
 $ROOT = '../';
 require __DIR__ . '/../../app/bootstrap.php';
 
+require_admin('admin/poll_result.php?id=' . (int) ($_GET['id'] ?? 0));
+
 $poll = find_poll((int) ($_GET['id'] ?? 0));
 if (!$poll) {
-    header('Location: polls.php');
-    exit;
+    flash('error', '找不到這個投票。');
+    redirect('polls.php');
 }
 
 /* 匯出 CSV：選項、票數、百分比（加 BOM 讓 Excel 正確顯示中文） */
-if (($_GET['export'] ?? '') === 'csv' && $CURRENT_USER && $CURRENT_USER['role'] === 'admin') {
+if (($_GET['export'] ?? '') === 'csv') {
     $total = poll_total_votes($poll);
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="poll-' . $poll['id'] . '-result.csv"');

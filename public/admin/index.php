@@ -4,16 +4,19 @@ declare(strict_types=1);
 $ROOT = '../';
 require __DIR__ . '/../../app/bootstrap.php';
 
+require_admin('admin/index.php');
+
+$activeWhere = "p.status = 'published' AND p.start_at <= NOW() AND p.end_at >= NOW()";
+
 $stats = [
-    ['投票總數', count($POLLS), '含草稿與已下架'],
-    ['進行中', count(array_filter($POLLS, fn($p) => $p['status'] === 'published' && poll_phase($p) === 'active')), '已上架且在投票期間內'],
-    ['會員數', count(array_filter($USERS, fn($u) => $u['role'] === 'member')), '不含管理員'],
-    ['近 7 日投票數', 312, '所有投票合計'],   // TODO: 改為 ballots 統計
+    ['投票總數', count_polls('', []), '含草稿與已下架'],
+    ['進行中', count_polls($activeWhere, []), '已上架且在投票期間內'],
+    ['會員數', (int) db_value("SELECT COUNT(*) FROM users WHERE role = 'member'"), '不含管理員'],
+    ['近 7 日投票數', (int) db_value('SELECT COUNT(*) FROM ballots WHERE created_at >= NOW() - INTERVAL 7 DAY'), '所有投票合計'],
 ];
 
 /* 即將截止的進行中投票 */
-$closing = array_filter($POLLS, fn($p) => $p['status'] === 'published' && poll_phase($p) === 'active');
-usort($closing, fn($a, $b) => strcmp($a['end_at'], $b['end_at']));
+$closing = list_polls($activeWhere, [], 'p.end_at ASC');
 
 $pageTitle = '儀表板';
 $adminNav  = 'dashboard';

@@ -4,26 +4,84 @@ declare(strict_types=1);
 $ROOT = '../';
 require __DIR__ . '/../../app/bootstrap.php';
 
-/* 示範：上架 / 下架 / 刪除只顯示訊息 */
+require_admin('admin/polls.php');
+
+/* 上架 / 下架 / 刪除，完成後導回列表（保留篩選條件） */
 if ($IS_POST) {
     $target = find_poll((int) ($_POST['id'] ?? 0));
-    $title  = $target ? '「' . $target['title'] . '」' : '';
-    $FLASH = match ($_POST['action'] ?? '') {
-        'publish'   => ['type' => 'success', 'msg' => "已上架{$title}。（示範模式）"],
-        'unpublish' => ['type' => 'success', 'msg' => "已下架{$title}。（示範模式）"],
-        'delete'    => $target && $target['voters'] > 0
-            ? ['type' => 'error', 'msg' => '已有投票紀錄的投票無法刪除，請改用下架。']
-            : ['type' => 'success', 'msg' => "已刪除{$title}。（示範模式）"],
-        default     => [],
-    };
+    $back   = 'polls.php' . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '');
+    if (!$target) {
+        flash('error', '找不到這個投票。');
+        redirect($back);
+    }
+    $id    = $target['id'];
+    $title = '「' . $target['title'] . '」';
+    $log   = ['title' => $target['title']];
+
+    switch ($_POST['action'] ?? '') {
+        case 'publish':
+            if ($target['status'] === 'published') {
+                flash('info', "{$title}已經是上架狀態。");
+            } elseif (count($target['options']) < 2) {
+                flash('error', "{$title}至少需要 2 個選項才能上架。");
+            } elseif (strtotime($target['end_at']) <= strtotime($target['start_at'])) {
+                flash('error', "{$title}的結束時間必須晚於開始時間。");
+            } else {
+                db_query("UPDATE polls SET status = 'published', published_at = NOW() WHERE id = ?", [$id]);
+                admin_log('poll.publish', 'poll', $id, $log);
+                flash('success', "已上架{$title}。");
+            }
+            break;
+
+        case 'unpublish':
+            if ($target['status'] !== 'published') {
+                flash('info', "{$title}目前不是上架狀態。");
+            } else {
+                db_query("UPDATE polls SET status = 'unpublished' WHERE id = ?", [$id]);
+                admin_log('poll.unpublish', 'poll', $id, $log);
+                flash('success', "已下架{$title}。");
+            }
+            break;
+
+        case 'delete':
+            try {
+                $deleted = db_transaction(function (PDO $pdo) use ($id) {
+                    // 鎖定該投票後再確認沒有選票，避免刪除途中有人投票
+                    $pdo->prepare('SELECT id FROM polls WHERE id = ? FOR UPDATE')->execute([$id]);
+                    if (poll_has_votes($id)) {
+                        return false;
+                    }
+                    $pdo->prepare('DELETE FROM polls WHERE id = ?')->execute([$id]);   // 選項由外鍵 CASCADE 一併刪除
+                    return true;
+                });
+            } catch (PDOException $e) {
+                $deleted = false;   // 例如選項已被投票（外鍵 RESTRICT）
+            }
+            if ($deleted) {
+                admin_log('poll.delete', 'poll', $id, $log);
+                flash('success', "已刪除{$title}。");
+            } else {
+                flash('error', '已有投票紀錄的投票無法刪除，請改用下架。');
+            }
+            break;
+    }
+    redirect($back);
 }
 
 $status  = in_array($_GET['status'] ?? '', ['draft', 'published', 'unpublished'], true) ? $_GET['status'] : '';
 $keyword = trim((string) ($_GET['q'] ?? ''));
 
-$polls = array_filter($POLLS, fn($p) =>
-    ($status === '' || $p['status'] === $status)
-    && ($keyword === '' || mb_stripos($p['title'], $keyword) !== false));
+$where  = [];
+$params = [];
+if ($status !== '') {
+    $where[]  = 'p.status = ?';
+    $params[] = $status;
+}
+if ($keyword !== '') {
+    $where[]  = 'p.title LIKE ?';
+    $params[] = like_escape($keyword);
+}
+$polls = list_polls(implode(' AND ', $where), $params, 'p.id DESC');
 
 $pageTitle = '投票管理';
 $adminNav  = 'polls';
@@ -79,7 +137,7 @@ require __DIR__ . '/../../app/views/admin_header.php';
             <a href="poll_result.php?id=<?= $p['id'] ?>">結果</a>
 
             <form method="post" class="inline-form">
-              <input type="hidden" name="csrf_token" value="">
+              <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
               <input type="hidden" name="id" value="<?= $p['id'] ?>">
               <?php if ($p['status'] === 'published'): ?>
                 <button class="link-btn link-btn--danger" name="action" value="unpublish"
